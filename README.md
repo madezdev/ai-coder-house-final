@@ -230,16 +230,17 @@ docker compose logs api --tail 20
 
 ## Evidencias
 
-`python -m asistente.escenarios` corre las seis preguntas contra la API y guarda un resumen en `trazas/escenarios-<fecha>.json`, con el hilo, los agentes usados, la respuesta y el `trace_id` de cada una. Las corridas de abajo fueron contra la API en Docker.
+`python -m asistente.escenarios` corre las seis preguntas contra la API y guarda un resumen en `trazas/escenarios-<fecha>.json`, con el hilo, los agentes usados, la respuesta y el `trace_id` de cada una. La corrida de abajo es del 28/12/2026, contra la API en Docker. Cada `trace_id` es el id del run raíz `chat` en LangSmith (proyecto `asistente-soporte-coder`): se busca en el proyecto o se filtra por la metadata `escenario`. Las siete trazas terminaron con estado `success`.
 
 | # | Escenario | Pregunta | Agentes usados | Traza en LangSmith |
 | --- | --- | --- | --- | --- |
-| 1 | Política | ¿Cuál es el plazo de devolución de un producto? | `conocimiento` | <!-- trazas --> |
-| 2 | Pedidos | ¿Qué pedidos tiene el cliente 102? | `pedidos` | <!-- trazas --> |
-| 3 | Devolución | ¿Puede el cliente 102 devolver su último pedido? | `pedidos`, `conocimiento` | <!-- trazas --> |
-| 4 | Seguimiento | ¿Y cuánto había pagado por ese pedido? (mismo hilo que el 3) | ninguno: responde con el historial | <!-- trazas --> |
-| 5 | Ambiguo | ¿Qué pedidos tiene Bruno? | `pedidos` | <!-- trazas --> |
-| 6 | Fuera de dominio | ¿Me recomendás una receta de tarta de manzana? | ninguno | <!-- trazas --> |
+| 1 | Política | ¿Cuál es el plazo de devolución de un producto? | `conocimiento` | `c31aa18c-f6ca-4034-95e3-e75ff83d9c05` |
+| 2 | Pedidos | ¿Qué pedidos tiene el cliente 102? | `pedidos` | `86e288bd-7af1-4687-abda-8a597fd9a5e7` |
+| 3 | Devolución | ¿Puede el cliente 102 devolver su último pedido? | `pedidos`, `conocimiento` | `8357d0b1-3fe2-487b-84e9-0cc62b475178` |
+| 4 | Seguimiento | ¿Y cuánto había pagado por ese pedido? (mismo hilo que el 3) | ninguno: responde con el historial | `528cfbb2-3a4f-4de2-b1d9-db8373a74286` |
+| 5 | Ambiguo | ¿Qué pedidos tiene Bruno? | `pedidos` | `ffae41cd-12ed-4231-9fc0-ef0cc690571c` |
+| 6 | Fuera de dominio | ¿Me recomendás una receta de tarta de manzana? | ninguno | `70f19d6e-b4b8-4baf-9421-a5c7ac9e2ee4` |
+| 4 bis | Seguimiento después de `docker compose restart api` | la misma que el 4, en el mismo hilo | ninguno: el historial sale del checkpointer | `40e71ddc-79bd-472f-917f-fdc52d5439ad` |
 
 1. Los 30 días corren desde que el pedido figura como entregado. Mientras está preparando o en camino no se puede iniciar una devolución.
 2. Bruno Díaz tiene tres pedidos: P-5001, P-5017 y P-5042.
