@@ -68,6 +68,8 @@ class Settings(BaseSettings):
 
     langsmith_tracing: bool = False
     langsmith_project: str = "asistente-soporte"
+    # Solo hace falta fuera de la región de EE.UU. (p. ej. https://eu.api.smith.langchain.com).
+    langsmith_endpoint: str | None = None
 
     @field_validator("openai_api_key", "pinecone_api_key", "langsmith_api_key", mode="before")
     @classmethod

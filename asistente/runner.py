@@ -43,9 +43,17 @@ class Turn:
         return list(dict.fromkeys(a for step in self.steps if (a := step.get("agente")) in AGENTS))
 
 
-def config_for(thread_id: str, recursion_limit: int = DEFAULT_RECURSION_LIMIT) -> RunnableConfig:
-    """recursion_limit goes at the top level of the config, not under configurable."""
-    return {"configurable": {"thread_id": thread_id}, "recursion_limit": recursion_limit}
+def config_for(
+    thread_id: str, recursion_limit: int = DEFAULT_RECURSION_LIMIT, extra: RunnableConfig | None = None
+) -> RunnableConfig:
+    """recursion_limit goes at the top level of the config, not under configurable.
+
+    ``extra`` carries the tracing fields (run_name, run_id, tags, metadata); thread_id and
+    recursion_limit always win over it.
+    """
+    extra = extra or {}
+    configurable = {**extra.get("configurable", {}), "thread_id": thread_id}
+    return {**extra, "configurable": configurable, "recursion_limit": recursion_limit}
 
 
 def _tokens(message: AIMessage) -> dict | None:
@@ -103,10 +111,11 @@ async def _stream(
     turn: Turn,
     recursion_limit: int,
     on_step: Callable[[dict], None] | None,
+    config_extra: RunnableConfig | None = None,
 ) -> None:
     async for namespace, update in graph.astream(
         {"messages": [HumanMessage(turn.question)]},
-        config_for(turn.thread_id, recursion_limit),
+        config_for(turn.thread_id, recursion_limit, config_extra),
         stream_mode="updates",
         subgraphs=True,
     ):
@@ -124,13 +133,14 @@ async def run_turn(
     thread_id: str,
     recursion_limit: int = DEFAULT_RECURSION_LIMIT,
     on_step: Callable[[dict], None] | None = None,
+    config_extra: RunnableConfig | None = None,
 ) -> Turn:
     """Sends the question to the thread; the checkpointer brings back the earlier turns."""
     turn = Turn(thread_id=thread_id, question=question)
     started = time.perf_counter()
     try:
         async with _lock_for(thread_id):
-            await _stream(graph, turn, recursion_limit, on_step)
+            await _stream(graph, turn, recursion_limit, on_step, config_extra)
     except GraphRecursionError:
         turn.stopped_by_limit = True
         turn.answer = (
