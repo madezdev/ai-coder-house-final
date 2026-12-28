@@ -1,0 +1,27 @@
+{
+  "alias.md": {
+    "titulo": "Alias",
+    "pagina": "https://example.com/docs/alias/",
+    "categorias": ["campos", "serializacion"]
+  },
+  "strict_mode.md": {
+    "titulo": "Strict mode",
+    "pagina": "https://example.com/docs/strict-mode/",
+    "categorias": ["configuracion"]
+  },
+  "type_adapter.md": {
+    "titulo": "TypeAdapter",
+    "pagina": "https://example.com/docs/type-adapter/",
+    "categorias": ["modelos"]
+  },
+  "unions.md": {
+    "titulo": "Unions",
+    "pagina": "https://example.com/docs/unions/",
+    "categorias": ["modelos"]
+  },
+  "validators.md": {
+    "titulo": "Validators",
+    "pagina": "https://example.com/docs/validators/",
+    "categorias": ["campos"]
+  }
+}
