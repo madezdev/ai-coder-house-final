@@ -180,12 +180,11 @@ def to_records(
     return records
 
 
-async def namespace_has_vectors(index: Any, settings: Settings) -> bool:
+async def namespace_is_complete(index: Any, settings: Settings, expected_ids: set[str]) -> bool:
+    """Si el namespace ya tiene todos los fragmentos de esta ingesta (una cortada a medias no)."""
     ids = list_ids(index, settings.pinecone_namespace, settings.id_prefix)
-    try:
-        return await anext(ids, None) is not None
-    finally:
-        await ids.aclose()
+    stored = {record_id async for record_id in ids}
+    return expected_ids <= stored
 
 
 async def ingest(
@@ -203,7 +202,7 @@ async def ingest(
     namespace = settings.pinecone_namespace
     await ensure_index(pc, settings, sleep=sleep)
     async with await pc.index(name=settings.index_name) as index:
-        if si_vacio and await namespace_has_vectors(index, settings):
+        if si_vacio and await namespace_is_complete(index, settings, {chunk.id for chunk in chunks}):
             logger.info("El namespace %s ya tiene vectores; no se ingesta", namespace)
             return IngestResult(pages=0, chunks=0, deleted=0, skipped=True)
         vectors = await embeddings.aembed_documents([chunk.page_content for chunk in chunks])

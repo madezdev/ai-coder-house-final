@@ -24,7 +24,7 @@ from asistente.rag.evaluate import (
 )
 from asistente.rag.ingest import (
     heading_positions,
-    namespace_has_vectors,
+    namespace_is_complete,
     section_for,
     split_pages,
     to_records,
@@ -217,7 +217,7 @@ class SiVacioTests(unittest.IsolatedAsyncioTestCase):
         pc = FakePinecone()
         foreign = {"id": "otro/doc#0", "values": [1.0] * 1536, "metadata": {"text": "ajeno"}}
         await pc.data.upsert(vectors=[foreign], namespace="ns")
-        self.assertFalse(await namespace_has_vectors(pc.data, SETTINGS))
+        self.assertFalse(await namespace_is_complete(pc.data, SETTINGS, {"tienda/doc#0"}))
         result = await ingest(settings=SETTINGS, pc=pc, embeddings=KeywordEmbeddings(), si_vacio=True)
         self.assertFalse(result.skipped)
 
