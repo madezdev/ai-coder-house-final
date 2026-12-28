@@ -1,0 +1,42 @@
+{
+  "atencion_al_cliente.md": {
+    "titulo": "Atención al cliente",
+    "pagina": "https://casaceibo.example/ayuda/atencion-al-cliente",
+    "categorias": ["atencion", "reclamos"]
+  },
+  "cancelaciones.md": {
+    "titulo": "Cancelación de pedidos",
+    "pagina": "https://casaceibo.example/ayuda/cancelaciones",
+    "categorias": ["pedidos", "reembolsos"]
+  },
+  "devoluciones.md": {
+    "titulo": "Devoluciones y cambios",
+    "pagina": "https://casaceibo.example/ayuda/devoluciones",
+    "categorias": ["devoluciones", "pedidos"]
+  },
+  "envios.md": {
+    "titulo": "Envíos",
+    "pagina": "https://casaceibo.example/ayuda/envios",
+    "categorias": ["envios"]
+  },
+  "estados_del_pedido.md": {
+    "titulo": "Estados del pedido",
+    "pagina": "https://casaceibo.example/ayuda/estados-del-pedido",
+    "categorias": ["pedidos"]
+  },
+  "garantia.md": {
+    "titulo": "Garantía",
+    "pagina": "https://casaceibo.example/ayuda/garantia",
+    "categorias": ["garantia", "reclamos"]
+  },
+  "medios_de_pago.md": {
+    "titulo": "Medios de pago",
+    "pagina": "https://casaceibo.example/ayuda/medios-de-pago",
+    "categorias": ["pagos"]
+  },
+  "reembolsos.md": {
+    "titulo": "Reembolsos",
+    "pagina": "https://casaceibo.example/ayuda/reembolsos",
+    "categorias": ["reembolsos", "pagos"]
+  }
+}
