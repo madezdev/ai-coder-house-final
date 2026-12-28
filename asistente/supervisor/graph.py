@@ -92,9 +92,12 @@ def _check_delegation(call: dict) -> ToolMessage | None:
 
 def _final_reply(reply: AIMessage, *, can_delegate: bool) -> AIMessage:
     """Sin delegaciones disponibles el supervisor responde, aunque el modelo siga pidiéndolas."""
-    if can_delegate or not (reply.tool_calls or reply.invalid_tool_calls):
+    pide_delegar = bool(reply.tool_calls or reply.invalid_tool_calls)
+    if can_delegate and pide_delegar:
         return reply
-    return AIMessage(reply.text or SIN_RESPUESTA)
+    if pide_delegar or not reply.text.strip():
+        return AIMessage(reply.text.strip() or SIN_RESPUESTA)
+    return reply
 
 
 def _route(reply: AIMessage) -> tuple[list[AnyMessage], str]:
