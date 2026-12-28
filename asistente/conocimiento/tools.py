@@ -45,7 +45,7 @@ def crear_buscar_politicas(rag: RAGSystem) -> BaseTool:
         except (ValueError, TypeError) as exc:
             raise ToolException(f"Error: consulta inválida ({exc}). Reformulala.") from exc
         except (PineconeException, OpenAIError, TimeoutError, OSError) as exc:
-            logger.warning("Falló la búsqueda de políticas: %s", exc)
+            logger.warning("Falló la búsqueda de políticas: %s", type(exc).__name__)
             raise ToolException(
                 "Error: el servicio de búsqueda de políticas no está disponible ahora. "
                 "No inventes la política: avisá que no pudiste consultarla."

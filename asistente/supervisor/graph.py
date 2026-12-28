@@ -159,7 +159,7 @@ async def _run_agent(
             "error",
         )
     except SERVICE_ERRORS as exc:
-        logger.warning("Falló el agente de %s: %s", name, exc)
+        logger.warning("Falló el agente de %s: %s", name, type(exc).__name__)
         return f"Error: el agente de {name} no está disponible ahora. No inventes su respuesta.", "error"
     answer = _answer_of(result)
     return (answer, "success") if answer else (f"Error: el agente de {name} no devolvió respuesta.", "error")
