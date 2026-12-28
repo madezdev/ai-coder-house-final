@@ -22,8 +22,9 @@ services:
     volumes:
       - checkpoints:/data
     ports:
+      # Solo en localhost: la API no tiene autenticación y cada consulta gasta la clave de OpenAI.
       # API_PORT cambia el puerto del host si el 8000 ya está ocupado.
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]

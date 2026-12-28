@@ -22,7 +22,7 @@ Completa las claves en `.env`. El archivo está excluido de Git. Una variable de
 
 Una sola instrucción: construye la imagen, crea el índice de Pinecone si falta, sube las políticas solo si el namespace está vacío, levanta la API y espera a que `/ready` responda. Al terminar imprime la URL de la documentación interactiva (`http://localhost:8000/docs`).
 
-Si el puerto 8000 está ocupado, elegí otro: `API_PORT=8010 ./run.sh`.
+Si el puerto 8000 está ocupado, elegí otro: `API_PORT=8010 ./run.sh`. La API se publica solo en `127.0.0.1`: no tiene autenticación y cada consulta usa tu clave de OpenAI, así que no conviene exponerla a la red.
 
 Para correr sin Docker (necesita [uv](https://docs.astral.sh/uv/) y Python 3.12):
 
@@ -272,7 +272,7 @@ Ocho preguntas son pocas para ajustar los pesos del híbrido sin sobreajustar, y
 uv run pytest
 ```
 
-Ninguna prueba llama a una API: 160 pruebas con un modelo de chat que responde según un guion (`tests/fakes.py`) y un Pinecone en memoria (`tests/fake_pinecone.py`).
+Ninguna prueba llama a una API: 182 pruebas con un modelo de chat que responde según un guion (`tests/fakes.py`) y un Pinecone en memoria (`tests/fake_pinecone.py`).
 
 | Archivo | Qué cubre |
 | --- | --- |
@@ -283,6 +283,7 @@ Ninguna prueba llama a una API: 160 pruebas con un modelo de chat que responde s
 | `test_rag.py`, `test_rag_edge_cases.py` | El chunking, la carga a Pinecone, BM25, la fusión y las métricas |
 | `test_settings.py` | La validación de la configuración y que falte el modelo o el índice |
 | `test_demo.py` | La demo completa con una base SQLite temporal |
+| `test_ataques.py` | Entradas hostiles y fallas a mitad de un turno: caracteres invisibles, enteros enormes en los argumentos, dos turnos simultáneos en un hilo, timeouts, errores sin request id y una ingesta cortada a medias |
 
 ## Decisiones
 
@@ -300,6 +301,7 @@ Ninguna prueba llama a una API: 160 pruebas con un modelo de chat que responde s
 
 - La base de clientes y pedidos es simulada y vive en memoria: cinco clientes y siete pedidos.
 - Un solo worker de la API: los turnos de un hilo se serializan solo dentro del proceso.
+- Si un turno supera el timeout de la API (504), se cancela a mitad de camino: el hilo queda con la pregunta sin respuesta y sigue funcionando en el turno siguiente, porque las llamadas a herramientas sin respuesta se descartan antes de volver al modelo.
 - La API no tiene autenticación: quien conozca un `thread_id` puede leer su historial. Para un uso real, cada hilo tendría que quedar asociado a un usuario autenticado.
 - El checkpoint guarda el hilo completo y crece con cada turno; el modelo solo ve los últimos mensajes que entran en 3000 tokens.
 - Las políticas se leen del repositorio (`data_tienda/`) y se suben al namespace solo si está vacío. Si cambian, hay que volver a correr `python -m asistente.rag.ingest`.
