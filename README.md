@@ -300,5 +300,6 @@ Ninguna prueba llama a una API: 160 pruebas con un modelo de chat que responde s
 
 - La base de clientes y pedidos es simulada y vive en memoria: cinco clientes y siete pedidos.
 - Un solo worker de la API: los turnos de un hilo se serializan solo dentro del proceso.
+- La API no tiene autenticación: quien conozca un `thread_id` puede leer su historial. Para un uso real, cada hilo tendría que quedar asociado a un usuario autenticado.
 - El checkpoint guarda el hilo completo y crece con cada turno; el modelo solo ve los últimos mensajes que entran en 3000 tokens.
 - Las políticas se leen del repositorio (`data_tienda/`) y se suben al namespace solo si está vacío. Si cambian, hay que volver a correr `python -m asistente.rag.ingest`.
