@@ -9,6 +9,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.requests import Request
 from starlette.responses import Response
 
+from asistente.api.errors import error_interno
 from asistente.api.registro import request_id_var
 
 logger = logging.getLogger("asistente.api")
@@ -24,7 +25,11 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         token = request_id_var.set(request_id)
         started = time.perf_counter()
         try:
-            response = await call_next(request)
+            try:
+                response = await call_next(request)
+            except Exception as exc:
+                # Acá el request_id sigue puesto; el handler de la app corre después del reset.
+                response = error_interno(exc)
             response.headers["X-Request-Id"] = request_id
             response.headers["X-Trace-Id"] = str(request.state.trace_id)
             self._registrar(request, response, started)

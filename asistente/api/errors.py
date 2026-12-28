@@ -61,9 +61,14 @@ async def _timeout(_: Request, exc: TimeoutError) -> JSONResponse:
     return error_response(504, "tiempo_agotado", "La consulta tardó más del máximo permitido.")
 
 
-async def _inesperado(_: Request, exc: Exception) -> JSONResponse:
+def error_interno(exc: Exception) -> JSONResponse:
+    """El 500 genérico: la excepción solo va al log, nunca a la respuesta."""
     logger.error("Error no controlado", exc_info=exc)
     return error_response(500, "error_interno", "Error interno del servidor.")
+
+
+async def _inesperado(_: Request, exc: Exception) -> JSONResponse:
+    return error_interno(exc)
 
 
 def register_handlers(app: FastAPI) -> None:
