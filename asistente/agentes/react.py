@@ -7,6 +7,7 @@ calls with an error itself and the graph goes back to the model.
 """
 
 from collections.abc import Sequence
+from typing import Literal
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
@@ -142,7 +143,7 @@ def route_after_model(state: AgentState) -> str:
 def build_graph(
     llm: BaseChatModel,
     tools: Sequence[BaseTool] = TOOLS,
-    checkpointer: BaseCheckpointSaver | None = None,
+    checkpointer: BaseCheckpointSaver | Literal[False] | None = None,
     max_context_tokens: int = CONTEXT_MAX_TOKENS,
     system_prompt: str = SYSTEM_PROMPT,
 ) -> CompiledStateGraph:

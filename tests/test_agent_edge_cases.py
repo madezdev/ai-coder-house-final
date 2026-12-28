@@ -14,11 +14,11 @@ from langchain_core.outputs import ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
+from asistente import demo
 from asistente.agentes.react import build_graph, context_window
-from asistente.pedidos import demo
 from asistente.pedidos.tools import buscar_cliente, buscar_pedidos
 from asistente.runner import config_for, run_turn
-from tests.fakes import ScriptedChatModel, answer, calls
+from tests.fakes import FakeRAG, ScriptedChatModel, answer, calls
 from tests.settings_fixtures import make_settings
 
 QUESTION = "¿Cuántos pedidos tuvo el cliente 102 y cuál fue el total?"
@@ -215,21 +215,21 @@ class DemoEdgeCaseTest(unittest.TestCase):
     def test_trace_of_the_first_turn_is_kept_when_the_model_fails_on_the_follow_up(self):
         model = FailingModel(
             script=[
+                calls(("delegar_a_pedidos", {"tarea": "Pedidos del cliente 102"})),
                 calls(("buscar_cliente", {"cliente_id": 102})),
                 calls(("buscar_pedidos", {"cuenta": "CTA-8K2M"})),
+                answer("Tiene 3 pedidos."),
                 answer("El cliente 102 tuvo 3 pedidos por $126.250."),
             ]
         )
         settings = make_settings(checkpoint_db=self.tmp / "checkpoints.sqlite")
         traces = self.tmp / "trazas"
         with (
-            mock.patch.object(demo, "get_settings", return_value=settings),
-            mock.patch.object(demo, "chat_model_for", return_value=model),
             mock.patch.object(demo, "TRACES_DIR", traces),
-            self.assertLogs("asistente.pedidos.demo", level="INFO"),
+            self.assertLogs("asistente.demo", level="INFO"),
         ):
             try:
-                demo.asyncio.run(demo.run_demo("demo-falla"))
+                demo.asyncio.run(demo.run_questions("demo-falla", settings, model, FakeRAG()))
             except ConnectionError:
                 pass
 

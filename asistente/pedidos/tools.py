@@ -1,16 +1,24 @@
 """Tools of the agent over the simulated database.
 
-A failed lookup raises ToolException; with handle_tool_error the tool hands its message back
-to the model as an observation, so the model can retry with a fixed argument or ask the user.
+A failed lookup raises ToolException and arguments that break the schema raise ValidationError;
+both come back to the model as an "Error: ..." observation, so it can retry with a fixed
+argument or ask the user.
 """
 
-import json
 import re
 import unicodedata
 
 from langchain_core.tools import BaseTool, ToolException, tool
 
+from asistente.herramientas import answer_errors
 from asistente.pedidos.data import CUSTOMERS, ORDERS
+from asistente.pedidos.schemas import (
+    BuscarClienteInput,
+    BuscarPedidosInput,
+    Cliente,
+    Pedido,
+    ResumenPedidos,
+)
 
 ACCOUNT_PATTERN = re.compile(r"^CTA-[A-Z0-9]{4}$")
 
@@ -19,10 +27,6 @@ def _fold(text: str) -> str:
     """Lowercase without accents, so 'diaz' finds 'Díaz'."""
     decomposed = unicodedata.normalize("NFKD", text)
     return "".join(char for char in decomposed if not unicodedata.combining(char)).casefold()
-
-
-def _to_json(data: dict) -> str:
-    return json.dumps(data, ensure_ascii=False)
 
 
 def _customer_by_id(customer_id: int) -> dict:
@@ -58,19 +62,13 @@ def _customer_by_name(name: str, wanted: str) -> dict:
     return matches[0]
 
 
-@tool
+@tool(args_schema=BuscarClienteInput)
 def buscar_cliente(cliente_id: int | None = None, nombre: str | None = None) -> str:
     """Busca un cliente de la tienda por su número o por su nombre y devuelve su ficha.
 
     Llamala siempre antes de buscar_pedidos: la ficha trae la cuenta del cliente
     (formato CTA-XXXX), el único dato con el que se consultan sus pedidos. El número
     de cliente (por ejemplo 102) no sirve para buscar pedidos.
-
-    Args:
-        cliente_id: número de cliente, un entero positivo (por ejemplo 102). Si el
-            usuario lo dio, usalo antes que el nombre.
-        nombre: nombre, apellido o parte del nombre completo. No distingue mayúsculas
-            ni tildes.
 
     Returns:
         JSON con id, nombre, ciudad y cuenta del cliente.
@@ -81,27 +79,23 @@ def buscar_cliente(cliente_id: int | None = None, nombre: str | None = None) -> 
         - El nombre es ambiguo: el error lista los candidatos para que el usuario elija uno.
     """
     if cliente_id is not None:
-        return _to_json(_customer_by_id(cliente_id))
+        return Cliente(**_customer_by_id(cliente_id)).model_dump_json()
     # Spaces collapsed and accents dropped: a name of lone accent marks folds to nothing.
     wanted = _fold(" ".join((nombre or "").split()))
     if wanted:
-        return _to_json(_customer_by_name(nombre, wanted))
+        return Cliente(**_customer_by_name(nombre, wanted)).model_dump_json()
     raise ToolException(
         "Error: dato incompleto, falta cliente_id o nombre. Pedile al usuario el número de "
         "cliente o su nombre."
     )
 
 
-@tool
+@tool(args_schema=BuscarPedidosInput)
 def buscar_pedidos(cuenta: str) -> str:
     """Devuelve los pedidos de una cuenta de cliente con la cantidad y el total gastado.
 
     Necesita la cuenta que devuelve buscar_cliente: si solo tenés el número o el nombre
     del cliente, llamá primero a buscar_cliente.
-
-    Args:
-        cuenta: código de cuenta con formato CTA-XXXX (cuatro letras o números), tal
-            como figura en la ficha del cliente. No acepta el número de cliente ni el nombre.
 
     Returns:
         JSON con la cuenta, la cantidad de pedidos, el total (en pesos argentinos, ARS)
@@ -125,17 +119,14 @@ def buscar_pedidos(cuenta: str) -> str:
             f"Error: la cuenta {account} no existe. Volvé a buscar al cliente con buscar_cliente."
         )
     orders = sorted((o for o in ORDERS if o["cuenta"] == account), key=lambda o: o["fecha"])
-    return _to_json(
-        {
-            "cuenta": account,
-            "cantidad": len(orders),
-            "total": round(sum(order["total"] for order in orders), 2),
-            "moneda": "ARS",
-            "pedidos": [{k: v for k, v in order.items() if k != "cuenta"} for order in orders],
-        }
-    )
+    return ResumenPedidos(
+        cuenta=account,
+        cantidad=len(orders),
+        total=round(sum(order["total"] for order in orders), 2),
+        pedidos=[Pedido(**{k: v for k, v in order.items() if k != "cuenta"}) for order in orders],
+    ).model_dump_json()
 
 
 TOOLS: tuple[BaseTool, ...] = (buscar_cliente, buscar_pedidos)
 for _tool in TOOLS:
-    _tool.handle_tool_error = True
+    answer_errors(_tool)

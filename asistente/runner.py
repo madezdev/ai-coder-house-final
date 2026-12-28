@@ -1,4 +1,4 @@
-"""Runs one turn of a thread with astream and records each ReAct step as it happens."""
+"""Runs one turn of a thread with astream and records each step, with the agent that took it."""
 
 import asyncio
 import time
@@ -12,10 +12,12 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph.state import CompiledStateGraph
 
 from asistente.settings import DEFAULT_RECURSION_LIMIT
+from asistente.supervisor.handoff import CONOCIMIENTO, PEDIDOS
 
 ACTION = "accion"
 OBSERVATION = "observacion"
 ANSWER = "respuesta"
+AGENTS = (PEDIDOS, CONOCIMIENTO)
 
 # Two turns at once on one thread would start from the same checkpoint, and the second write
 # would drop the first turn's messages. Turns of a thread run one after another.
@@ -34,6 +36,11 @@ class Turn:
     @property
     def tool_calls(self) -> int:
         return sum(1 for step in self.steps if step["tipo"] == OBSERVATION)
+
+    @property
+    def agents_used(self) -> list[str]:
+        """The agents the supervisor delegated to, in order of first use."""
+        return list(dict.fromkeys(a for step in self.steps if (a := step.get("agente")) in AGENTS))
 
 
 def config_for(thread_id: str, recursion_limit: int = DEFAULT_RECURSION_LIMIT) -> RunnableConfig:
@@ -86,20 +93,26 @@ def _lock_for(thread_id: str) -> asyncio.Lock:
     return lock
 
 
+def _agent_of(namespace: tuple[str, ...], node: str) -> str:
+    """Who took the step: the agent whose subgraph streamed it ('pedidos:<id>'), else the node."""
+    return namespace[0].split(":")[0] if namespace else node
+
+
 async def _stream(
     graph: CompiledStateGraph,
     turn: Turn,
     recursion_limit: int,
     on_step: Callable[[dict], None] | None,
 ) -> None:
-    async for update in graph.astream(
+    async for namespace, update in graph.astream(
         {"messages": [HumanMessage(turn.question)]},
         config_for(turn.thread_id, recursion_limit),
         stream_mode="updates",
+        subgraphs=True,
     ):
-        for output in update.values():
+        for node, output in update.items():
             for message in (output or {}).get("messages", []):
-                step = describe(message, len(turn.steps) + 1)
+                step = {**describe(message, len(turn.steps) + 1), "agente": _agent_of(namespace, node)}
                 turn.steps.append(step)
                 if on_step:
                     on_step(step)
@@ -125,7 +138,12 @@ async def run_turn(
             "¿Podés reformularla o darme más datos?"
         )
     else:
-        answers = [step["texto"] for step in turn.steps if step["tipo"] == ANSWER]
+        # The answer is the last one that is not an agent's report back to the supervisor.
+        answers = [
+            step["texto"]
+            for step in turn.steps
+            if step["tipo"] == ANSWER and step["agente"] not in AGENTS
+        ]
         turn.answer = answers[-1] if answers else ""
     turn.seconds = round(time.perf_counter() - started, 2)
     return turn

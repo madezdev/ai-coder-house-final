@@ -8,11 +8,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from asistente import demo
 from asistente.clientes import chat_model_for
-from asistente.pedidos import demo
 from asistente.runner import ACTION, ANSWER, OBSERVATION, Turn
 from asistente.trace import format_log, format_step, write_trace
-from tests.fakes import ScriptedChatModel, answer, calls
+from tests.fakes import FakeRAG, ScriptedChatModel, answer, calls
 from tests.settings_fixtures import make_settings
 
 
@@ -83,26 +83,30 @@ class DemoTest(TempDirTestCase):
     def test_runs_both_questions_in_one_thread_and_saves_the_trace(self):
         model = ScriptedChatModel(
             script=[
+                calls(("delegar_a_pedidos", {"tarea": "Último pedido del cliente 102"})),
                 calls(("buscar_cliente", {"cliente_id": 102})),
                 calls(("buscar_pedidos", {"cuenta": "CTA-8K2M"})),
-                answer("El cliente 102 tuvo 3 pedidos por $126.250."),
-                answer("El último fue P-5042, del 2026-11-21, por $62.300."),
+                answer("El último es P-5042, en camino."),
+                calls(("delegar_a_conocimiento", {"tarea": "Plazo de devolución"})),
+                calls(("buscar_politicas", {"consulta": "plazo de devolución"})),
+                answer("30 días desde la entrega."),
+                answer("Todavía no puede: el pedido está en camino."),
+                answer("Había pagado $62.300."),
             ]
         )
         settings = make_settings(checkpoint_db=self.tmp / "checkpoints.sqlite")
         with (
-            mock.patch.object(demo, "get_settings", return_value=settings),
-            mock.patch.object(demo, "chat_model_for", return_value=model),
             mock.patch.object(demo, "TRACES_DIR", self.tmp / "trazas"),
-            self.assertLogs("asistente.pedidos.demo", level="INFO"),
+            self.assertLogs("asistente.demo", level="INFO"),
         ):
-            demo.asyncio.run(demo.run_demo("demo-test"))
+            demo.asyncio.run(demo.run_questions("demo-test", settings, model, FakeRAG()))
 
         payload = json.loads((self.tmp / "trazas" / "demo-test.json").read_text(encoding="utf-8"))
         first, follow_up = payload["turnos"]
         self.assertEqual([first["question"], follow_up["question"]], list(demo.QUESTIONS))
-        self.assertEqual(sum(s["tipo"] == OBSERVATION for s in first["steps"]), 2)
-        self.assertIn("P-5042", follow_up["answer"])
+        self.assertEqual(first["agentes_usados"], ["pedidos", "conocimiento"])
+        self.assertEqual(follow_up["agentes_usados"], [])
+        self.assertIn("62.300", follow_up["answer"])
         self.assertEqual(payload["mensajes_en_el_hilo"], 8)
         self.assertNotIn(str(self.tmp), payload["checkpointer"])
         self.assertTrue((self.tmp / "trazas" / "demo-test.log").is_file())

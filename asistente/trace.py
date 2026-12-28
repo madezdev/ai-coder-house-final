@@ -12,7 +12,8 @@ def _arguments(args: dict) -> str:
 
 
 def format_step(step: dict) -> str:
-    number = f"{step['paso']:>2}."
+    agent = f" [{step['agente']}]" if step.get("agente") else ""
+    number = f"{step['paso']:>2}.{agent}"
     if step["tipo"] == ACTION:
         lines = []
         if step["razonamiento"]:
@@ -32,6 +33,8 @@ def format_turn(turn: Turn, number: int) -> str:
     lines += [format_step(step) for step in turn.steps]
     if turn.stopped_by_limit:
         lines.append(f"Ciclo cortado por recursion_limit. Respuesta: {turn.answer}")
+    if turn.agents_used:
+        lines.append(f"Agentes usados: {', '.join(turn.agents_used)}")
     lines.append(f"({turn.tool_calls} llamadas a herramientas, {turn.seconds} s)")
     return "\n".join(lines)
 
@@ -46,7 +49,10 @@ def write_trace(directory: Path, name: str, meta: dict, turns: list[Turn]) -> tu
     directory.mkdir(parents=True, exist_ok=True)
     json_path = directory / f"{name}.json"
     log_path = directory / f"{name}.log"
-    payload = {**meta, "turnos": [asdict(turn) for turn in turns]}
+    payload = {
+        **meta,
+        "turnos": [{**asdict(turn), "agentes_usados": turn.agents_used} for turn in turns],
+    }
     json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     log_path.write_text(format_log(meta, turns), encoding="utf-8")
     return json_path, log_path

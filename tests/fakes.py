@@ -3,6 +3,7 @@
 from itertools import count
 from typing import Any
 
+from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -57,3 +58,24 @@ class ScriptedChatModel(BaseChatModel):
 
     async def _agenerate(self, messages: list[BaseMessage], stop=None, run_manager=None, **kwargs):
         return self._reply(messages)
+
+
+POLICY = Document(
+    page_content="Las devoluciones se aceptan hasta 30 días corridos desde la entrega del pedido.",
+    metadata={"fuente": "devoluciones.md", "titulo": "Devoluciones", "seccion": "Plazos"},
+)
+
+
+class FakeRAG:
+    """Stands in for RAGSystem: returns fixed fragments, or raises what it is told to."""
+
+    def __init__(self, documents: list[Document] | None = None, error: Exception | None = None):
+        self.documents = [POLICY] if documents is None else documents
+        self.error = error
+        self.queries: list[str] = []
+
+    async def asearch(self, query: str) -> list[Document]:
+        self.queries.append(query)
+        if self.error:
+            raise self.error
+        return self.documents

@@ -27,7 +27,7 @@ QUESTION = "¿Cuántos pedidos tuvo el cliente 102 y cuál fue el total?"
 def two_lookups(final: str = "Tuvo 3 pedidos por $126.250.") -> list[AIMessage]:
     return [
         calls(("buscar_cliente", {"cliente_id": 102}), text="Busco la cuenta del cliente 102."),
-        calls(("buscar_pedidos", {"cuenta": "CTA-8K2M"})),
+        calls(("buscar_pedidos", {"cuenta":"CTA-8K2M"})),
         answer(final),
     ]
 
@@ -54,8 +54,8 @@ class ReactCycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(turn.steps[0]["razonamiento"], "Busco la cuenta del cliente 102.")
         # The model went back three times, and each time it saw the previous observation.
         self.assertEqual(len(model.prompts), 3)
-        self.assertIn('"cuenta": "CTA-8K2M"', model.prompts[1][-1].text)
-        self.assertIn('"cantidad": 3', model.prompts[2][-1].text)
+        self.assertIn('"cuenta":"CTA-8K2M"', model.prompts[1][-1].text)
+        self.assertIn('"cantidad":3', model.prompts[2][-1].text)
 
     async def test_prompt_starts_with_the_system_instructions(self):
         model = ScriptedChatModel(script=[answer("Hola")])
@@ -128,7 +128,7 @@ class MemoryTest(unittest.IsolatedAsyncioTestCase):
             await run_turn(build_graph(model, checkpointer=reopened), "¿y el último?", "hilo-a")
 
         self.assertIn(QUESTION, texts(model.prompts[-1]))
-        self.assertIn('"cantidad": 3', texts(model.prompts[-1]))
+        self.assertIn('"cantidad":3', texts(model.prompts[-1]))
 
 
 class RecursionLimitTest(unittest.IsolatedAsyncioTestCase):
