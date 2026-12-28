@@ -1,13 +1,28 @@
 """Contratos de la API: modelos de entrada y salida, con ejemplos para el OpenAPI."""
 
+import unicodedata
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 # Sin saltos de línea ni espacios: el id acaba en logs, trazas y la clave del checkpointer.
 THREAD_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 ThreadId = Annotated[str, Field(pattern=THREAD_ID_PATTERN, examples=["cliente-102"])]
-Texto = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+# Control, formato (ZWSP, BOM, word joiner) y separadores: no se ven, no son una pregunta.
+INVISIBLES = {"Cc", "Cf", "Zs", "Zl", "Zp"}
+
+
+def _con_caracter_visible(texto: str) -> str:
+    if all(unicodedata.category(c) in INVISIBLES for c in texto):
+        raise ValueError("El mensaje no tiene ningún carácter visible")
+    return texto
+
+
+Texto = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
+    AfterValidator(_con_caracter_visible),
+]
 
 
 class ChatRequest(BaseModel):
