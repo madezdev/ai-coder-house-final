@@ -1,0 +1,37 @@
+name: asistente-soporte
+
+x-imagen: &imagen
+  build: .
+  image: asistente-soporte:latest
+  env_file: .env
+
+services:
+  # Corre una vez: crea el índice si falta y sube las políticas solo si el namespace está vacío.
+  ingesta:
+    <<: *imagen
+    command: sh -c "python -m asistente.rag.setup_index && python -m asistente.rag.ingest --si-vacio"
+    restart: "no"
+
+  api:
+    <<: *imagen
+    depends_on:
+      ingesta:
+        condition: service_completed_successfully
+    environment:
+      CHECKPOINT_DB: /data/checkpoints.sqlite
+    volumes:
+      - checkpoints:/data
+    ports:
+      # Solo en localhost: la API no tiene autenticación y cada consulta gasta la clave de OpenAI.
+      # API_PORT cambia el puerto del host si el 8000 ya está ocupado.
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      start_period: 30s
+      retries: 3
+
+volumes:
+  checkpoints:

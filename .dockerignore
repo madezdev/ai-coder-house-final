@@ -1,0 +1,15 @@
+.env
+.venv
+.git
+.gitignore
+.pytest_cache
+.ruff_cache
+__pycache__
+*.py[cod]
+*.sqlite
+*.sqlite-*
+trazas
+tests
+graphify-out
+docs
+README.md

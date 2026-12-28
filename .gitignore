@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.DS_Store
+.ruff_cache/
+.pytest_cache/
+graphify-out/
+
+# Bases SQLite del checkpointer (conversaciones por hilo)
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
+
+# Trazas generadas por la demo
+trazas/
