@@ -7,7 +7,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Path, Request
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 
 from asistente.api.dependencias import Sistema, get_sistema
 from asistente.api.errors import RESPONSES, ApiError
@@ -79,7 +79,9 @@ async def chat(
     body: ChatRequest,
     request: Request,
     sistema: Annotated[Sistema, Depends(get_sistema)],
-    escenario: Annotated[str | None, Header(alias="X-Escenario", max_length=ESCENARIO_MAX)] = None,
+    escenario: Annotated[
+        str | None, Header(alias="X-Escenario", max_length=ESCENARIO_MAX, pattern=THREAD_ID_PATTERN)
+    ] = None,
 ) -> ChatResponse:
     """Corre un turno: el supervisor delega en los agentes y responde. El hilo queda en el checkpointer."""
     thread_id = body.thread_id or str(uuid.uuid4())
@@ -109,7 +111,7 @@ async def chat(
     )
 
 
-def _visible(message) -> Mensaje | None:
+def _visible(message: AnyMessage) -> Mensaje | None:
     """Usuario y respuestas finales: las llamadas a agentes y sus resultados son internos."""
     if isinstance(message, HumanMessage):
         rol = "usuario"
