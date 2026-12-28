@@ -5,10 +5,11 @@ agente la atiende y devuelve su respuesta como ToolMessage de ese mismo tool_cal
 """
 
 from collections.abc import Sequence
+from typing import Annotated
 
 from langchain_core.messages import AIMessage, AnyMessage
 from langchain_core.tools import BaseTool, StructuredTool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 CONOCIMIENTO = "conocimiento"
 PEDIDOS = "pedidos"
@@ -25,9 +26,7 @@ DESCRIPCIONES = {
 
 
 class Delegacion(BaseModel):
-    tarea: str = Field(
-        min_length=1,
-        max_length=2000,
+    tarea: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] = Field(
         description="La tarea completa y autocontenida para el agente, con todos los datos que "
         "necesita (número de cliente, pedido, fechas), porque no ve la conversación.",
     )
