@@ -22,9 +22,6 @@ from asistente.pedidos.tools import TOOLS
 
 MODEL_NODE = "modelo"
 TOOLS_NODE = "tools"  # the name tools_condition routes to
-# Two lookups cost five steps (modelo, tools, modelo, tools, modelo); ten leave room for a
-# retry after an error and still cut a model that keeps calling tools.
-RECURSION_LIMIT = 10
 # The checkpoint keeps the whole thread; the model only sees the last messages that fit here.
 CONTEXT_MAX_TOKENS = 3000
 # msgpack, which the checkpointer stores messages with, has no integers beyond 64 bits.

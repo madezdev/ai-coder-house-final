@@ -11,7 +11,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphRecursionError
 from langgraph.graph.state import CompiledStateGraph
 
-from asistente.agentes.react import RECURSION_LIMIT
+from asistente.settings import DEFAULT_RECURSION_LIMIT
 
 ACTION = "accion"
 OBSERVATION = "observacion"
@@ -36,7 +36,7 @@ class Turn:
         return sum(1 for step in self.steps if step["tipo"] == OBSERVATION)
 
 
-def config_for(thread_id: str, recursion_limit: int = RECURSION_LIMIT) -> RunnableConfig:
+def config_for(thread_id: str, recursion_limit: int = DEFAULT_RECURSION_LIMIT) -> RunnableConfig:
     """recursion_limit goes at the top level of the config, not under configurable."""
     return {"configurable": {"thread_id": thread_id}, "recursion_limit": recursion_limit}
 
@@ -109,7 +109,7 @@ async def run_turn(
     graph: CompiledStateGraph,
     question: str,
     thread_id: str,
-    recursion_limit: int = RECURSION_LIMIT,
+    recursion_limit: int = DEFAULT_RECURSION_LIMIT,
     on_step: Callable[[dict], None] | None = None,
 ) -> Turn:
     """Sends the question to the thread; the checkpointer brings back the earlier turns."""

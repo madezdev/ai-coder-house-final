@@ -14,14 +14,10 @@ from datetime import datetime
 
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from asistente.agentes.react import CONTEXT_MAX_TOKENS, RECURSION_LIMIT, build_graph
-from asistente.agentes.settings import (
-    TRACES_DIR,
-    chat_model_for,
-    configure_logging,
-    settings_from_env,
-)
+from asistente.agentes.react import CONTEXT_MAX_TOKENS, build_graph
+from asistente.clientes import chat_model_for, configure_logging
 from asistente.runner import Turn, config_for, run_turn
+from asistente.settings import TRACES_DIR, get_settings
 from asistente.trace import format_step, write_trace
 
 QUESTIONS = (
@@ -40,7 +36,7 @@ def thread_id_arg(value: str) -> str:
 
 
 async def run_demo(thread_id: str) -> None:
-    settings = settings_from_env()
+    settings = get_settings()
     llm = chat_model_for(settings)
     started = datetime.now().isoformat(timespec="seconds")
     turns: list[Turn] = []
@@ -49,15 +45,19 @@ async def run_demo(thread_id: str) -> None:
             graph = build_graph(llm, checkpointer=saver)
             logger.info("\nPregunta (hilo %s): %s", thread_id, question)
             turn = await run_turn(
-                graph, question, thread_id, on_step=lambda step: logger.info(format_step(step))
+                graph,
+                question,
+                thread_id,
+                recursion_limit=settings.recursion_limit,
+                on_step=lambda step: logger.info(format_step(step)),
             )
             turns.append(turn)
             stored = await graph.aget_state(config_for(thread_id))
         meta = {
             "fecha": started,
             "hilo": thread_id,
-            "modelo": settings.model,
-            "recursion_limit": RECURSION_LIMIT,
+            "modelo": settings.llm_model,
+            "recursion_limit": settings.recursion_limit,
             "contexto_max_tokens": CONTEXT_MAX_TOKENS,
             "checkpointer": f"AsyncSqliteSaver ({settings.checkpoint_db.name})",
             "mensajes_en_el_hilo": len(stored.values["messages"]),

@@ -3,9 +3,10 @@
 ``python -m asistente.rag.evaluate``
 """
 
+import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean
@@ -14,10 +15,12 @@ from langchain_core.documents import Document
 from openai import OpenAIError
 from pinecone.exceptions import PineconeException
 
-from .settings import GOLDEN_SET_PATH, TOP_K
+from asistente.clientes import open_index
+from asistente.settings import GOLDEN_SET_PATH, Settings, get_settings
+
 from .system import RAGSystem, clean_query
 
-Search = Callable[[str], list[Document]]
+Search = Callable[[str], Awaitable[list[Document]]]
 
 
 @dataclass(frozen=True)
@@ -86,10 +89,10 @@ def recall_at_k(retrieved: list[str], relevant: frozenset[str], k: int) -> float
     return len(relevant & set(retrieved[:k])) / len(relevant)
 
 
-def evaluate(modo: str, search: Search, items: list[GoldenItem], k: int = TOP_K) -> ModeReport:
+async def evaluate(modo: str, search: Search, items: list[GoldenItem], k: int) -> ModeReport:
     results = []
     for item in items:
-        retrieved = [doc.metadata["fuente"] for doc in search(item.pregunta)]
+        retrieved = [doc.metadata["fuente"] for doc in await search(item.pregunta)]
         results.append(
             QuestionResult(
                 item=item,
@@ -101,7 +104,7 @@ def evaluate(modo: str, search: Search, items: list[GoldenItem], k: int = TOP_K)
     return ModeReport(modo=modo, resultados=results)
 
 
-def format_report(reports: list[ModeReport], k: int = TOP_K) -> str:
+def format_report(reports: list[ModeReport], k: int) -> str:
     lines = [f"Evaluación con {len(reports[0].resultados)} preguntas, top-{k}", ""]
     for number, result in enumerate(reports[-1].resultados, start=1):
         lines.append(f"{number}. {result.item.pregunta}")
@@ -118,19 +121,26 @@ def format_report(reports: list[ModeReport], k: int = TOP_K) -> str:
     return "\n".join(lines)
 
 
+async def run(settings: Settings) -> str:
+    items = load_golden_set()
+    k = settings.top_k
+    async with open_index(settings) as index:
+        system = await RAGSystem.create(settings, index)
+        reports = [
+            await evaluate("BM25", system.asearch_bm25, items, k),
+            await evaluate("Vectorial", system.asearch_vector, items, k),
+            await evaluate("Híbrido", system.asearch, items, k),
+        ]
+    return format_report(reports, k)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.WARNING)
     try:
-        items = load_golden_set()
-        system = RAGSystem.from_env()
-        reports = [
-            evaluate("BM25", system.search_bm25, items),
-            evaluate("Vectorial", system.search_vector, items),
-            evaluate("Híbrido", system.search, items),
-        ]
+        report = asyncio.run(run(get_settings()))
     except (OSError, ValueError, TypeError, PineconeException, OpenAIError) as exc:
         raise SystemExit(f"No se pudo evaluar: {exc}") from exc
-    print(format_report(reports))
+    print(report)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Settings, trace files and the demo script end to end with a scripted model."""
+"""Chat model, trace files and the demo script end to end with a scripted model."""
 
 import argparse
 import json
@@ -8,17 +8,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from asistente.agentes.settings import (
-    DEFAULT_MODEL,
-    ROOT,
-    Settings,
-    chat_model_for,
-    settings_from_env,
-)
+from asistente.clientes import chat_model_for
 from asistente.pedidos import demo
 from asistente.runner import ACTION, ANSWER, OBSERVATION, Turn
 from asistente.trace import format_log, format_step, write_trace
 from tests.fakes import ScriptedChatModel, answer, calls
+from tests.settings_fixtures import make_settings
 
 
 class TempDirTestCase(unittest.TestCase):
@@ -32,44 +27,13 @@ class TempDirTestCase(unittest.TestCase):
         return path
 
 
-class SettingsTest(TempDirTestCase):
-    def test_defaults_when_only_the_key_is_set(self):
-        settings = settings_from_env(self.env("OPENAI_API_KEY= sk-test \n"))
-        self.assertEqual(settings.openai_api_key, "sk-test")
-        self.assertEqual(settings.model, DEFAULT_MODEL)
-        self.assertIsNone(settings.reasoning_effort)
-        self.assertEqual(settings.checkpoint_db, ROOT / "checkpoints.sqlite")
-
-    def test_reads_model_effort_and_database(self):
-        settings = settings_from_env(
-            self.env(
-                "OPENAI_API_KEY=sk-test\nLLM_MODEL=gpt-6-luna\nLLM_REASONING_EFFORT=None\n"
-                f"CHECKPOINT_DB={self.tmp / 'memoria.sqlite'}\n"
-            )
-        )
-        self.assertEqual((settings.model, settings.reasoning_effort), ("gpt-6-luna", "none"))
-        self.assertEqual(settings.checkpoint_db, self.tmp / "memoria.sqlite")
-
-    def test_missing_file_or_key_and_bad_effort_are_explained(self):
-        cases = {
-            "Falta nada.env": self.tmp / "nada.env",
-            "Falta OPENAI_API_KEY": self.env("OPENAI_API_KEY=\n"),
-        }
-        for message, path in cases.items():
-            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
-                settings_from_env(path)
-        with self.assertRaisesRegex(ValueError, "LLM_REASONING_EFFORT"):
-            settings_from_env(self.env("OPENAI_API_KEY=sk\nLLM_REASONING_EFFORT=turbo\n"))
-
-    def test_key_stays_out_of_repr(self):
-        settings = Settings("sk-secret", DEFAULT_MODEL, None, ROOT / "x.sqlite")
-        self.assertNotIn("sk-secret", repr(settings))
-
+class ChatModelTest(unittest.TestCase):
     def test_chat_model_uses_temperature_or_reasoning_effort(self):
-        plain = chat_model_for(Settings("sk-test", "gpt-4o-mini", None, ROOT / "x.sqlite"))
+        plain = chat_model_for(make_settings(llm_model="gpt-4o-mini", request_timeout_s=12))
         self.assertEqual((plain.model_name, plain.temperature), ("gpt-4o-mini", 0))
+        self.assertEqual(plain.request_timeout, 12)
         self.assertIsNone(plain.reasoning_effort)
-        reasoning = chat_model_for(Settings("sk-test", "gpt-6-luna", "none", ROOT / "x.sqlite"))
+        reasoning = chat_model_for(make_settings(llm_model="gpt-6-luna", llm_reasoning_effort="none"))
         self.assertEqual(reasoning.reasoning_effort, "none")
         self.assertIsNone(reasoning.temperature)
 
@@ -125,9 +89,9 @@ class DemoTest(TempDirTestCase):
                 answer("El último fue P-5042, del 2026-11-21, por $62.300."),
             ]
         )
-        settings = Settings("sk-test", "fake", None, self.tmp / "checkpoints.sqlite")
+        settings = make_settings(checkpoint_db=self.tmp / "checkpoints.sqlite")
         with (
-            mock.patch.object(demo, "settings_from_env", return_value=settings),
+            mock.patch.object(demo, "get_settings", return_value=settings),
             mock.patch.object(demo, "chat_model_for", return_value=model),
             mock.patch.object(demo, "TRACES_DIR", self.tmp / "trazas"),
             self.assertLogs("asistente.pedidos.demo", level="INFO"),

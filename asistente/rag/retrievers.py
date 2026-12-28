@@ -1,7 +1,6 @@
-"""Vector retriever over Pinecone and the helpers that read the chunks stored there."""
+"""Retriever vectorial sobre Pinecone y los helpers que leen los fragmentos guardados ahí."""
 
-import asyncio
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from typing import Any
 
 from langchain_core.callbacks import (
@@ -13,13 +12,10 @@ from langchain_core.embeddings import Embeddings
 from langchain_core.retrievers import BaseRetriever
 from pydantic import ConfigDict, Field
 
-# The chunk text lives in the metadata, so a query needs no second database.
+# El texto del fragmento vive en la metadata, así una consulta no necesita otra base.
 TEXT_KEY = "text"
-# Both retrievers tag each chunk with its Pinecone id; the ensemble merges on it.
+# Ambos retrievers marcan cada fragmento con su id de Pinecone; el ensemble fusiona por él.
 ID_KEY = "chunk_id"
-# Every id this project writes starts with it, so cleaning up or reading the namespace
-# never touches vectors that someone else stored there.
-ID_PREFIX = "pydantic/"
 FETCH_BATCH = 100
 
 
@@ -34,17 +30,13 @@ class PineconeRetriever(BaseRetriever):
     def _get_relevant_documents(
         self, query: str, *, run_manager: CallbackManagerForRetrieverRun
     ) -> list[Document]:
-        return self._search(self.embeddings.embed_query(query))
+        raise NotImplementedError("El índice de Pinecone es async: usa ainvoke / asearch")
 
     async def _aget_relevant_documents(
         self, query: str, *, run_manager: AsyncCallbackManagerForRetrieverRun
     ) -> list[Document]:
         vector = await self.embeddings.aembed_query(query)
-        # The Pinecone client is synchronous; the thread keeps the event loop free.
-        return await asyncio.to_thread(self._search, vector)
-
-    def _search(self, vector: list[float]) -> list[Document]:
-        response = self.index.query(
+        response = await self.index.query(
             vector=vector, top_k=self.k, namespace=self.namespace, include_metadata=True
         )
         return [
@@ -61,19 +53,19 @@ def record_to_document(record_id: str, metadata: dict[str, Any] | None, **extra:
     return Document(id=record_id, page_content=text, metadata={**fields, ID_KEY: record_id, **extra})
 
 
-def list_ids(index: Any, namespace: str) -> Iterator[str]:
-    for page in index.list(namespace=namespace, prefix=ID_PREFIX):
+async def list_ids(index: Any, namespace: str, prefix: str) -> AsyncIterator[str]:
+    async for page in index.list(namespace=namespace, prefix=prefix):
         for item in page:
             if item.id:
                 yield item.id
 
 
-def load_namespace_documents(index: Any, namespace: str) -> list[Document]:
-    """Every chunk of the namespace, rebuilt from the text stored in its metadata."""
-    ids = sorted(list_ids(index, namespace))
+async def load_namespace_documents(index: Any, namespace: str, prefix: str) -> list[Document]:
+    """Todos los fragmentos del namespace con ese prefijo, rearmados con el texto de la metadata."""
+    ids = sorted([record_id async for record_id in list_ids(index, namespace, prefix)])
     documents = []
     for start in range(0, len(ids), FETCH_BATCH):
-        response = index.fetch(ids=ids[start : start + FETCH_BATCH], namespace=namespace)
+        response = await index.fetch(ids=ids[start : start + FETCH_BATCH], namespace=namespace)
         documents.extend(
             record_to_document(record_id, vector.metadata)
             for record_id, vector in sorted(response.vectors.items())

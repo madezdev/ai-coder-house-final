@@ -3,24 +3,16 @@
 ``python -m asistente.rag.setup_index``
 """
 
+import asyncio
 import logging
-import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
-from pinecone import ConflictError, Pinecone, ServerlessSpec
+from pinecone import AsyncPinecone, ConflictError, ServerlessSpec
 from pinecone.exceptions import PineconeException
 
-from .settings import (
-    CLOUD,
-    DIMENSION,
-    EMBEDDING_MODEL,
-    METRIC,
-    REGION,
-    configure_logging,
-    pinecone_client,
-    settings_from_env,
-)
+from asistente.clientes import configure_logging, pinecone_client
+from asistente.settings import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -28,38 +20,44 @@ READY_TIMEOUT_S = 180.0
 POLL_INTERVAL_S = 3.0
 
 
-def ensure_index(
-    pc: Pinecone,
-    name: str,
+async def ensure_index(
+    pc: AsyncPinecone,
+    settings: Settings,
     *,
     timeout_s: float = READY_TIMEOUT_S,
     poll_s: float = POLL_INTERVAL_S,
-    sleep: Callable[[float], None] = time.sleep,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> bool:
-    """Make sure ``name`` exists, fits the embeddings and is ready. True if it was created."""
-    if pc.has_index(name):
-        check_index(pc.describe_index(name))
+    """Asegura que el índice exista, calce con los embeddings y esté listo. True si lo creó."""
+    name = settings.index_name
+    if await pc.indexes.exists(name):
+        check_index(await pc.indexes.describe(name), settings)
         created = False
     else:
-        logger.info("Creando el índice %s (serverless, %s %s)", name, CLOUD, REGION)
+        logger.info(
+            "Creando el índice %s (serverless, %s %s)",
+            name,
+            settings.pinecone_cloud,
+            settings.pinecone_region,
+        )
         try:
-            pc.create_index(
+            await pc.indexes.create(
                 name=name,
-                dimension=DIMENSION,
-                metric=METRIC,
-                spec=ServerlessSpec(cloud=CLOUD, region=REGION),
+                dimension=settings.embedding_dimension,
+                metric=settings.index_metric,
+                spec=ServerlessSpec(cloud=settings.pinecone_cloud, region=settings.pinecone_region),
                 timeout=-1,
             )
             created = True
         except ConflictError:
-            # Another process created it between has_index and create_index.
-            check_index(pc.describe_index(name))
+            # Otro proceso lo creó entre exists y create.
+            check_index(await pc.indexes.describe(name), settings)
             created = False
-    wait_until_ready(pc, name, timeout_s=timeout_s, poll_s=poll_s, sleep=sleep)
+    await wait_until_ready(pc, name, timeout_s=timeout_s, poll_s=poll_s, sleep=sleep)
     return created
 
 
-def check_index(description: Any) -> None:
+def check_index(description: Any, settings: Settings) -> None:
     """Vectors of another width cannot be stored, and another metric changes the ranking."""
     try:
         dimension = description.dimension
@@ -68,42 +66,46 @@ def check_index(description: Any) -> None:
         raise ValueError(
             f"El índice {description.name} no guarda un único vector denso: usa otro INDEX_NAME"
         ) from exc
-    if dimension != DIMENSION:
+    if dimension != settings.embedding_dimension:
         raise ValueError(
             f"El índice {description.name} tiene dimensión {dimension} y "
-            f"{EMBEDDING_MODEL} genera {DIMENSION}: usa otro INDEX_NAME o borra ese índice"
+            f"{settings.embedding_model} genera {settings.embedding_dimension}: "
+            "usa otro INDEX_NAME o borra ese índice"
         )
-    if description.metric != METRIC:
+    if description.metric != settings.index_metric:
         raise ValueError(
-            f"El índice {description.name} usa la métrica {description.metric} y no {METRIC}"
+            f"El índice {description.name} usa la métrica {description.metric} y no {settings.index_metric}"
         )
 
 
-def wait_until_ready(
-    pc: Pinecone,
+async def wait_until_ready(
+    pc: AsyncPinecone,
     name: str,
     *,
     timeout_s: float,
     poll_s: float,
-    sleep: Callable[[float], None],
+    sleep: Callable[[float], Awaitable[None]],
 ) -> None:
     waited = 0.0
-    while not (status := pc.describe_index(name).status).ready:
+    while not (status := (await pc.indexes.describe(name)).status).ready:
         if status.state == "InitializationFailed":
             raise ValueError(f"Pinecone no pudo inicializar el índice {name}")
         if waited >= timeout_s:
             raise TimeoutError(f"El índice {name} no quedó listo en {timeout_s:.0f} s")
-        sleep(poll_s)
+        await sleep(poll_s)
         waited += poll_s
+
+
+async def run(settings: Settings) -> tuple[bool, Any]:
+    async with pinecone_client(settings) as pc:
+        created = await ensure_index(pc, settings)
+        return created, await pc.indexes.describe(settings.index_name)
 
 
 def main() -> None:
     configure_logging()
     try:
-        settings = settings_from_env()
-        pc = pinecone_client(settings)
-        created = ensure_index(pc, settings.index_name)
-        description = pc.describe_index(settings.index_name)
+        created, description = asyncio.run(run(get_settings()))
     except (ValueError, TimeoutError, PineconeException) as exc:
         raise SystemExit(f"No se pudo preparar el índice: {exc}") from exc
     state = "creado" if created else "ya existía"

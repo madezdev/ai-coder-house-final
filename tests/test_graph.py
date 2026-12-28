@@ -12,13 +12,13 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.errors import GraphRecursionError
 
 from asistente.agentes.react import (
-    RECURSION_LIMIT,
     build_graph,
     context_window,
     drop_unanswered_tool_calls,
 )
 from asistente.pedidos.prompt import SYSTEM_PROMPT
 from asistente.runner import ACTION, ANSWER, OBSERVATION, config_for, run_turn
+from asistente.settings import DEFAULT_RECURSION_LIMIT as RECURSION_LIMIT
 from tests.fakes import ScriptedChatModel, answer, calls
 
 QUESTION = "¿Cuántos pedidos tuvo el cliente 102 y cuál fue el total?"

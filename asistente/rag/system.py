@@ -4,9 +4,10 @@
 """
 
 import argparse
+import asyncio
 import logging
 import re
-from pathlib import Path
+from typing import Any
 
 from langchain_classic.retrievers import EnsembleRetriever
 from langchain_community.retrievers import BM25Retriever
@@ -16,8 +17,10 @@ from langchain_core.retrievers import BaseRetriever
 from openai import OpenAIError
 from pinecone.exceptions import PineconeException
 
+from asistente.clientes import embeddings_for, open_index
+from asistente.settings import Settings, get_settings
+
 from .retrievers import ID_KEY, PineconeRetriever, load_namespace_documents
-from .settings import ENV_PATH, TOP_K, embeddings_for, pinecone_client, settings_from_env
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +58,7 @@ class RAGSystem:
         vector_retriever: BaseRetriever,
         documents: list[Document],
         *,
-        k: int = TOP_K,
+        k: int,
         candidates: int = CANDIDATES,
         weights: tuple[float, float] = DEFAULT_WEIGHTS,
     ) -> None:
@@ -73,36 +76,31 @@ class RAGSystem:
         )
 
     @classmethod
-    def from_env(cls, env_path: Path = ENV_PATH, **kwargs) -> "RAGSystem":
-        settings = settings_from_env(env_path)
-        pc = pinecone_client(settings)
-        if not pc.has_index(settings.index_name):
-            raise ValueError(
-                f"No existe el índice {settings.index_name}; corre python -m asistente.rag.ingest"
-            )
-        index = pc.Index(host=pc.describe_index(settings.index_name).host)
+    async def create(cls, settings: Settings, index: Any, **kwargs: Any) -> "RAGSystem":
+        """Lee los fragmentos del namespace para armar BM25 y deja el retriever vectorial listo."""
+        candidates = kwargs.setdefault("candidates", CANDIDATES)
+        kwargs.setdefault("k", settings.top_k)
         vector = PineconeRetriever(
             index=index,
             embeddings=embeddings_for(settings),
-            namespace=settings.namespace,
-            k=kwargs.get("candidates", CANDIDATES),
+            namespace=settings.pinecone_namespace,
+            k=candidates,
         )
-        documents = load_namespace_documents(index, settings.namespace)
-        logger.info("BM25 sobre %d fragmentos de %s", len(documents), settings.namespace)
+        documents = await load_namespace_documents(
+            index, settings.pinecone_namespace, settings.id_prefix
+        )
+        logger.info("BM25 sobre %d fragmentos de %s", len(documents), settings.pinecone_namespace)
         return cls(vector, documents, **kwargs)
 
-    def search(self, query: str) -> list[Document]:
-        """Top-k chunks for ``query``, combining lexical and semantic results."""
-        return self.ensemble.invoke(clean_query(query))[: self.k]
-
     async def asearch(self, query: str) -> list[Document]:
+        """Top-k fragmentos de ``query``, combinando resultados léxicos y semánticos."""
         return (await self.ensemble.ainvoke(clean_query(query)))[: self.k]
 
-    def search_bm25(self, query: str) -> list[Document]:
-        return self.bm25.invoke(clean_query(query))[: self.k]
+    async def asearch_bm25(self, query: str) -> list[Document]:
+        return (await self.bm25.ainvoke(clean_query(query)))[: self.k]
 
-    def search_vector(self, query: str) -> list[Document]:
-        return self.vector.invoke(clean_query(query))[: self.k]
+    async def asearch_vector(self, query: str) -> list[Document]:
+        return (await self.vector.ainvoke(clean_query(query)))[: self.k]
 
 
 def clean_query(query: str) -> str:
@@ -116,13 +114,20 @@ def clean_query(query: str) -> str:
     return text
 
 
+async def run(question: str) -> list[Document]:
+    settings = get_settings()
+    async with open_index(settings) as index:
+        system = await RAGSystem.create(settings, index)
+        return await system.asearch(question)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Busca en el índice con BM25 + vectores.")
     parser.add_argument("pregunta")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
     try:
-        documents = RAGSystem.from_env().search(args.pregunta)
+        documents = asyncio.run(run(args.pregunta))
     except (ValueError, TypeError, PineconeException, OpenAIError) as exc:
         raise SystemExit(f"No se pudo buscar: {exc}") from exc
     for rank, doc in enumerate(documents, start=1):

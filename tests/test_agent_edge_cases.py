@@ -15,11 +15,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from asistente.agentes.react import build_graph, context_window
-from asistente.agentes.settings import Settings
 from asistente.pedidos import demo
 from asistente.pedidos.tools import buscar_cliente, buscar_pedidos
 from asistente.runner import config_for, run_turn
 from tests.fakes import ScriptedChatModel, answer, calls
+from tests.settings_fixtures import make_settings
 
 QUESTION = "¿Cuántos pedidos tuvo el cliente 102 y cuál fue el total?"
 
@@ -220,10 +220,10 @@ class DemoEdgeCaseTest(unittest.TestCase):
                 answer("El cliente 102 tuvo 3 pedidos por $126.250."),
             ]
         )
-        settings = Settings("sk-test", "fake", None, self.tmp / "checkpoints.sqlite")
+        settings = make_settings(checkpoint_db=self.tmp / "checkpoints.sqlite")
         traces = self.tmp / "trazas"
         with (
-            mock.patch.object(demo, "settings_from_env", return_value=settings),
+            mock.patch.object(demo, "get_settings", return_value=settings),
             mock.patch.object(demo, "chat_model_for", return_value=model),
             mock.patch.object(demo, "TRACES_DIR", traces),
             self.assertLogs("asistente.pedidos.demo", level="INFO"),

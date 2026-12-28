@@ -1,13 +1,15 @@
-"""Ingestion: Pydantic docs -> token chunks -> OpenAI embeddings -> a Pinecone namespace.
+"""Ingesta: políticas de la tienda -> fragmentos por tokens -> embeddings de OpenAI -> Pinecone.
 
-``python -m asistente.rag.ingest`` leaves the namespace holding exactly the current chunks.
+``python -m asistente.rag.ingest`` deja el namespace con exactamente los fragmentos actuales.
+Con ``--si-vacio`` no hace nada si el namespace ya tiene vectores del proyecto.
 """
 
+import argparse
+import asyncio
 import json
 import logging
 import re
-import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,22 +18,13 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import Language, RecursiveCharacterTextSplitter
 from openai import OpenAIError
-from pinecone import Pinecone
+from pinecone import AsyncPinecone
 from pinecone.exceptions import PineconeException
 
-from .retrievers import ID_PREFIX, TEXT_KEY, list_ids
-from .settings import (
-    CHUNK_OVERLAP,
-    CHUNK_SIZE,
-    DATA_DIR,
-    DIMENSION,
-    MANIFEST_PATH,
-    Settings,
-    configure_logging,
-    embeddings_for,
-    pinecone_client,
-    settings_from_env,
-)
+from asistente.clientes import configure_logging, embeddings_for, pinecone_client
+from asistente.settings import DATA_DIR, MANIFEST_PATH, Settings, get_settings
+
+from .retrievers import TEXT_KEY, list_ids
 from .setup_index import ensure_index
 
 logger = logging.getLogger(__name__)
@@ -39,7 +32,7 @@ logger = logging.getLogger(__name__)
 TOKEN_ENCODING = "cl100k_base"
 UPSERT_BATCH = 100
 DELETE_BATCH = 1000
-# Pinecone's limit per record is 40 KB; the chunk text is most of it.
+# El límite de Pinecone per record is 40 KB; the chunk text is most of it.
 MAX_METADATA_BYTES = 40_000
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*(?:\{[^}]*\})?\s*$")
 FENCE = re.compile(r"^\s*(```|~~~)")
@@ -50,6 +43,7 @@ class IngestResult:
     pages: int
     chunks: int
     deleted: int
+    skipped: bool = False
 
 
 def load_pages(data_dir: Path = DATA_DIR, manifest_path: Path = MANIFEST_PATH) -> list[Document]:
@@ -102,20 +96,20 @@ def _read_manifest(path: Path) -> dict[str, dict[str, Any]]:
     return manifest
 
 
-def build_splitter() -> RecursiveCharacterTextSplitter:
+def build_splitter(settings: Settings) -> RecursiveCharacterTextSplitter:
     """Counts tokens and cuts at Markdown headings first, then paragraphs, lines and words."""
     return RecursiveCharacterTextSplitter.from_tiktoken_encoder(
         encoding_name=TOKEN_ENCODING,
-        chunk_size=CHUNK_SIZE,
-        chunk_overlap=CHUNK_OVERLAP,
+        chunk_size=settings.chunk_size,
+        chunk_overlap=settings.chunk_overlap,
         separators=RecursiveCharacterTextSplitter.get_separators_for_language(Language.MARKDOWN),
         is_separator_regex=True,
         disallowed_special=(),
     )
 
 
-def split_pages(pages: list[Document]) -> list[Document]:
-    splitter = build_splitter()
+def split_pages(pages: list[Document], settings: Settings) -> list[Document]:
+    splitter = build_splitter(settings)
     chunks = []
     for page in pages:
         text = page.page_content
@@ -135,7 +129,7 @@ def split_pages(pages: list[Document]) -> list[Document]:
                 start = max(text.find(chunk.page_content), 0)
             cursor = start + 1
             end = start + len(chunk.page_content)
-            chunk.id = f"{ID_PREFIX}{page.metadata['fuente']}#{index}"
+            chunk.id = f"{settings.id_prefix}{page.metadata['fuente']}#{index}"
             chunk.metadata["fragmento"] = index
             chunk.metadata["seccion"] = section_for(headings, start, end, page.metadata["titulo"])
             chunks.append(chunk)
@@ -169,12 +163,14 @@ def section_for(headings: list[tuple[int, str]], start: int, end: int, default: 
     return before[-1] if before else default
 
 
-def to_records(chunks: list[Document], vectors: list[list[float]]) -> list[dict[str, Any]]:
+def to_records(
+    chunks: list[Document], vectors: list[list[float]], settings: Settings
+) -> list[dict[str, Any]]:
     if len(vectors) != len(chunks):
         raise ValueError(f"Se pidieron {len(chunks)} embeddings y llegaron {len(vectors)}")
     records = []
     for chunk, vector in zip(chunks, vectors, strict=True):
-        if len(vector) != DIMENSION:
+        if len(vector) != settings.embedding_dimension:
             raise ValueError(f"El embedding de {chunk.id} tiene {len(vector)} dimensiones")
         metadata = {TEXT_KEY: chunk.page_content, **chunk.metadata}
         size = len(json.dumps(metadata, ensure_ascii=False).encode())
@@ -184,76 +180,112 @@ def to_records(chunks: list[Document], vectors: list[list[float]]) -> list[dict[
     return records
 
 
-def ingest(
+async def namespace_has_vectors(index: Any, settings: Settings) -> bool:
+    ids = list_ids(index, settings.pinecone_namespace, settings.id_prefix)
+    try:
+        return await anext(ids, None) is not None
+    finally:
+        await ids.aclose()
+
+
+async def ingest(
     *,
-    settings: Settings | None = None,
-    pc: Pinecone | None = None,
-    embeddings: Embeddings | None = None,
+    settings: Settings,
+    pc: AsyncPinecone,
+    embeddings: Embeddings,
     data_dir: Path = DATA_DIR,
     manifest_path: Path = MANIFEST_PATH,
-    sleep: Callable[[float], None] = time.sleep,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    si_vacio: bool = False,
 ) -> IngestResult:
     pages = load_pages(data_dir, manifest_path)
-    chunks = split_pages(pages)
-    settings = settings or settings_from_env()
-    pc = pc or pinecone_client(settings)
-    embeddings = embeddings or embeddings_for(settings)
-    ensure_index(pc, settings.index_name, sleep=sleep)
-    index = pc.Index(host=pc.describe_index(settings.index_name).host)
-
-    records = to_records(chunks, embeddings.embed_documents([c.page_content for c in chunks]))
-    for start in range(0, len(records), UPSERT_BATCH):
-        batch = records[start : start + UPSERT_BATCH]
-        index.upsert(vectors=batch, namespace=settings.namespace, show_progress=False)
-
-    # Ids are prefix + file#n, so a page that got shorter leaves chunks that no longer exist.
-    stale = sorted(set(list_ids(index, settings.namespace)) - {chunk.id for chunk in chunks})
-    for start in range(0, len(stale), DELETE_BATCH):
-        index.delete(ids=stale[start : start + DELETE_BATCH], namespace=settings.namespace)
+    chunks = split_pages(pages, settings)
+    namespace = settings.pinecone_namespace
+    await ensure_index(pc, settings, sleep=sleep)
+    async with await pc.index(name=settings.index_name) as index:
+        if si_vacio and await namespace_has_vectors(index, settings):
+            logger.info("El namespace %s ya tiene vectores; no se ingesta", namespace)
+            return IngestResult(pages=0, chunks=0, deleted=0, skipped=True)
+        vectors = await embeddings.aembed_documents([chunk.page_content for chunk in chunks])
+        records = to_records(chunks, vectors, settings)
+        for start in range(0, len(records), UPSERT_BATCH):
+            batch = records[start : start + UPSERT_BATCH]
+            await index.upsert(vectors=batch, namespace=namespace, show_progress=False)
+        stale = await delete_stale(index, settings, {chunk.id for chunk in chunks})
     logger.info(
         "Subidos %d fragmentos de %d páginas a %s/%s; borrados %d viejos",
         len(chunks),
         len(pages),
         settings.index_name,
-        settings.namespace,
-        len(stale),
+        namespace,
+        stale,
     )
-    return IngestResult(pages=len(pages), chunks=len(chunks), deleted=len(stale))
+    return IngestResult(pages=len(pages), chunks=len(chunks), deleted=stale)
 
 
-def wait_for_count(
+async def delete_stale(index: Any, settings: Settings, current_ids: set[str]) -> int:
+    """Los ids son prefijo + archivo#n: una página que se acortó deja fragmentos que ya no existen."""
+    namespace = settings.pinecone_namespace
+    stored = {record_id async for record_id in list_ids(index, namespace, settings.id_prefix)}
+    stale = sorted(stored - current_ids)
+    for start in range(0, len(stale), DELETE_BATCH):
+        await index.delete(ids=stale[start : start + DELETE_BATCH], namespace=namespace)
+    return len(stale)
+
+
+async def wait_for_count(
     index: Any,
     namespace: str,
     expected: int,
     *,
     timeout_s: float = 60.0,
     poll_s: float = 2.0,
-    sleep: Callable[[float], None] = time.sleep,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> int:
-    """Writes are eventually consistent: wait until the namespace reports every vector."""
+    """Las escrituras son eventualmente consistentes: espera a que el namespace informe todos los vectores."""
     waited = 0.0
     while True:
-        summary = index.describe_index_stats().namespaces.get(namespace)
+        summary = (await index.describe_index_stats()).namespaces.get(namespace)
         count = summary.vector_count if summary else 0
         if count == expected or waited >= timeout_s:
             return count
-        sleep(poll_s)
+        await sleep(poll_s)
         waited += poll_s
 
 
+async def run(settings: Settings, *, si_vacio: bool) -> tuple[IngestResult, int]:
+    async with pinecone_client(settings) as pc:
+        result = await ingest(
+            settings=settings, pc=pc, embeddings=embeddings_for(settings), si_vacio=si_vacio
+        )
+        if result.skipped:
+            return result, 0
+        async with await pc.index(name=settings.index_name) as index:
+            count = await wait_for_count(index, settings.pinecone_namespace, result.chunks)
+    return result, count
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Indexa data_tienda/ en Pinecone.")
+    parser.add_argument(
+        "--si-vacio",
+        action="store_true",
+        help="no hace nada si el namespace ya tiene vectores del proyecto",
+    )
+    args = parser.parse_args()
     configure_logging()
     try:
-        settings = settings_from_env()
-        pc = pinecone_client(settings)
-        result = ingest(settings=settings, pc=pc)
-        index = pc.Index(host=pc.describe_index(settings.index_name).host)
-        count = wait_for_count(index, settings.namespace, result.chunks)
+        settings = get_settings()
+        result, count = asyncio.run(run(settings, si_vacio=args.si_vacio))
     except (OSError, ValueError, TimeoutError, PineconeException, OpenAIError) as exc:
         raise SystemExit(f"No se pudo indexar: {exc}") from exc
+    where = f"{settings.index_name}/{settings.pinecone_namespace}"
+    if result.skipped:
+        print(f"{where} ya tiene vectores: no se ingesta")
+        return
     print(
-        f"{result.chunks} fragmentos de {result.pages} páginas en "
-        f"{settings.index_name}/{settings.namespace} ({count} visibles, {result.deleted} borrados)"
+        f"{result.chunks} fragmentos de {result.pages} páginas en {where} "
+        f"({count} visibles, {result.deleted} borrados)"
     )
 
 
