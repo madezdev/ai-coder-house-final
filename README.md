@@ -52,7 +52,7 @@ Para correr sin Docker (necesita [uv](https://docs.astral.sh/uv/) y Python 3.12)
 | `FECHA_REFERENCIA` | Fecha "de hoy" (AAAA-MM-DD) para las políticas con plazos; vacía usa la real |
 | `LANGSMITH_TRACING` | `true` para enviar trazas; por defecto `false` |
 | `LANGSMITH_PROJECT` | Proyecto de LangSmith; por defecto `asistente-soporte` |
-| `LANGSMITH_ENDPOINT` | Solo fuera de EE.UU., por ejemplo `https://eu.api.smith.langchain.com` |
+| `LANGSMITH_ENDPOINT` | Depende de la región de la cuenta: `https://aws.api.smith.langchain.com` si entrás por `aws.smith.langchain.com`, `https://eu.api.smith.langchain.com` si entrás por `eu.smith.langchain.com`. Con la región equivocada LangSmith responde 403 |
 | `API_PORT` | Puerto del host para `run.sh` y Compose; por defecto 8000 |
 
 ## Qué pide la consigna y dónde está
