@@ -58,8 +58,8 @@ class Settings(BaseSettings):
     # Todo id que escribe el proyecto empieza con esto, así limpiar o leer el namespace
     # nunca toca vectores ajenos.
     id_prefix: str = "tienda/"
-    chunk_size: int = Field(default=600, ge=50)
-    chunk_overlap: int = Field(default=80, ge=0)
+    chunk_size: int = Field(default=200, ge=50)
+    chunk_overlap: int = Field(default=30, ge=0)
     top_k: int = Field(default=5, ge=1, le=10)
 
     checkpoint_db: Path = Path("checkpoints.sqlite")

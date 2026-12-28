@@ -69,7 +69,7 @@ def test_defaults_are_declared_in_the_settings() -> None:
         "aws",
         "us-east-1",
     )
-    assert (defaults.chunk_size, defaults.chunk_overlap, defaults.top_k) == (600, 80, 5)
+    assert (defaults.chunk_size, defaults.chunk_overlap, defaults.top_k) == (200, 30, 5)
     assert defaults.id_prefix == "tienda/"
     assert (defaults.recursion_limit, defaults.max_delegaciones) == (10, 4)
     assert defaults.fecha_referencia is None
