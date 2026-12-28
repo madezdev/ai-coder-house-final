@@ -88,6 +88,10 @@ def context_window(
 
 
 def _storable(value: object) -> object:
+    if isinstance(value, dict):
+        return {key: _storable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_storable(item) for item in value]
     return str(value) if isinstance(value, int) and value not in STORABLE_INTS else value
 
 
@@ -98,7 +102,7 @@ def storable_reply(reply: AIMessage) -> AIMessage:
     checkpoint write would fail before the tool could answer that the customer does not exist.
     """
     tool_calls = [
-        {**call, "args": {key: _storable(value) for key, value in call["args"].items()}}
+        {**call, "args": _storable(call["args"])}
         for call in reply.tool_calls
     ]
     return reply.model_copy(update={"tool_calls": tool_calls})
